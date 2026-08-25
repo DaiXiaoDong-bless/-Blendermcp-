@@ -1,0 +1,55 @@
+{
+  "general_building": {
+    "description": "General building model - balanced optimization for 3D Tiles and web display",
+    "output_path": "/tmp/optimized_general.fbx",
+    "original_fbx_size_mb": 478.86,
+    "original_tris": 18721848,
+    "target_min_pct": 50,
+    "target_max_pct": 65,
+    "decimate_ratio": 0.7,
+    "weld_threshold": 0.001,
+    "tiny_fragment_size": 0.05,
+    "flat_ratio": 0.05,
+    "bbox_deform_threshold": 0.05,
+    "decimate_min_tris": 10,
+    "hp_names": []
+  },
+
+  "high_precision": {
+    "description": "High-precision model - protect key structural elements, minimal decimation",
+    "output_path": "/tmp/optimized_hp.fbx",
+    "original_fbx_size_mb": 478.86,
+    "original_tris": 18721848,
+    "target_min_pct": 60,
+    "target_max_pct": 80,
+    "decimate_ratio": 0.85,
+    "weld_threshold": 0.0005,
+    "tiny_fragment_size": 0.02,
+    "flat_ratio": 0.03,
+    "bbox_deform_threshold": 0.03,
+    "decimate_min_tris": 10,
+    "hp_names": [
+      "Building_Main",
+      "Column_01",
+      "Column_02",
+      "Roof_Structure",
+      "Foundation"
+    ]
+  },
+
+  "web_platform": {
+    "description": "Web platform - aggressive size reduction for browser-based 3D Tiles",
+    "output_path": "/tmp/optimized_web.fbx",
+    "original_fbx_size_mb": 422.82,
+    "original_tris": 14449107,
+    "target_min_pct": 35,
+    "target_max_pct": 50,
+    "decimate_ratio": 0.5,
+    "weld_threshold": 0.002,
+    "tiny_fragment_size": 0.1,
+    "flat_ratio": 0.08,
+    "bbox_deform_threshold": 0.08,
+    "decimate_min_tris": 8,
+    "hp_names": []
+  }
+}

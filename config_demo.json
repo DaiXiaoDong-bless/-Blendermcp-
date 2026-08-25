@@ -50,8 +50,8 @@
   "web_platform": {
     "description": "Web platform - aggressive size reduction for browser-based 3D Tiles. Lower decimate ratio and higher deformation tolerance.",
     "output_path": "./output/optimized_web.fbx",
-    "original_fbx_size_mb": 422.82,
-    "original_tris": 14449107,
+    "original_fbx_size_mb": 478.86,
+    "original_tris": 18721848,
     "target_size_mb": null,
     "target_pct": 50,
     "optimization_level": "aggressive",

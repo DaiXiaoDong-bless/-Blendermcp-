@@ -185,13 +185,13 @@ JSON output with full metrics for verification:
 {
   "status": "SUCCESS",
   "original_tris": 18721848,
-  "final_tris": 10226719,
-  "tris_retention_pct": 54.6,
+  "final_tris": 6403632,
+  "tris_retention_pct": 34.2,
   "hp_tris_before": 3881971,
   "hp_tris_after": 3881971,
   "hp_unchanged": true,
-  "output_size_mb": 284.47,
-  "compression_ratio_pct": 59.4,
+  "output_size_mb": 163.52,
+  "compression_ratio_pct": 34.2,
   "in_target_range": true,
   "warnings": [],
   "warning_count": 0

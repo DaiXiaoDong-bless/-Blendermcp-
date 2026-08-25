@@ -82,10 +82,10 @@ TARGET_PCT = 50         # Target 50% of original size
 
 | Model | Objects | Original | Optimized | Ratio | HP Protected | Token Cost |
 |-------|---------|----------|-----------|-------|-------------|------------|
-| Sample A | 3125 | 478.86 MB | 284.47 MB | 59.4% | 76 objects, 0 changes | ~20 credits |
-| Sample B | 672 | 422.82 MB | 273.12 MB | 64.6% | N/A | ~15 credits |
+| Sample A | 3125 | 478.86 MB | 163.52 MB | 34.2% | 76 objects, 0 changes | ~20 credits |
+| Sample B | 672 | 478.86 MB | 158.47 MB | 33.1% | N/A | ~15 credits |
 
-**478 MB → 284 MB, zero deformation warnings, ~20 credits.**
+**478 MB → 163 MB, zero deformation warnings, ~20 credits.**
 
 ---
 

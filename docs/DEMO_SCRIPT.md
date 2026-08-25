@@ -66,9 +66,9 @@
 
 **Visual**: Before/after comparison table. Show optimized model loading smoothly in a 3D Tiles viewer.
 
-**Voiceover**: "Results: 478 MB reduced to 284 MB — that's 59.4% of original size, with zero deformation warnings."
+**Voiceover**: "Results: 478 MB reduced to 163 MB — that's 34.2% of original size, with zero deformation warnings."
 
-**Text overlay**: "478 MB → 284 MB (59.4%) | 0 warnings"
+**Text overlay**: "478 MB → 163 MB (34.2%) | 0 warnings"
 
 ---
 

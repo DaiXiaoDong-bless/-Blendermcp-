@@ -51,11 +51,11 @@
 
 #### Reddit Post Title Options
 - "I built an open-source Blender FBX optimizer that runs entirely in background (no MCP timeouts)"
-- "Open-source BIM model lightweight pipeline — reduces 478MB FBX to 284MB with zero deformation"
+- "Open-source BIM model lightweight pipeline — reduces 478MB FBX to 163MB with zero deformation"
 - "Timer-based Blender Python script: process 3000+ mesh objects without crashing"
 
 #### Bilibili Video Title
-- "Blender FBX模型轻量化开源工具 | 478MB→284MB | 高精度构件保护 | MCP Timer后台执行"
+- "Blender FBX模型轻量化开源工具 | 478MB→163MB | 高精度构件保护 | MCP Timer后台执行"
 
 #### Zhihu Article Title
 - "如何用Blender Python实现FBX模型自动轻量化？——开源工具分享与技术解析"
@@ -152,7 +152,7 @@ Track weekly:
 
 ## Key Success Factors
 
-1. **Demo video is critical** — a 2-minute video showing 478MB → 284MB with zero warnings
+1. **Demo video is critical** — a 2-minute video showing 478MB → 163MB with zero warnings
 2. **Before/after comparison** — visual proof is worth 1000 words
 3. **Bilingual content** — covers both English and Chinese developer communities
 4. **Active maintenance** — respond to issues fast, ship updates regularly

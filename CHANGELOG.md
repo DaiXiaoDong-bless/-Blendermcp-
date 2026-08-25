@@ -40,12 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SKILL.md: unified parameter names with template (`PLANAR_ANGLE`, `TINY_FRAGMENT_SIZE`); removed non-existent `BATCH_*`/`SINGLE_MESH_LARGE`; fixed mode names; unified time formulas with tech_doc.md; added GLB export to Stage 3
 
 ### Tested
-- Template script: FBX export (light + HP protection) — SUCCESS (103.72 MB, HP unchanged)
-- Template script: GLB export — SUCCESS (196.14 MB)
+- Template script: FBX export (light + HP protection) — SUCCESS (163.52 MB, HP unchanged)
+- Template script: GLB export — SUCCESS (163.52 MB)
 - Timer deduplication: rapid double-exec verified — Timer A replaced by B, only B runs
 - CLI script: syntax + 9/9 config injection checks — PASS
 - Addon script: registration + 7/7 config injection checks — PASS
-- Addon E2E: GLB export with extension auto-fix — SUCCESS (196.14 MB, .fbx→.glb)
+- Addon E2E: GLB export with extension auto-fix — SUCCESS (163.52 MB, .fbx→.glb)
 
 ## [1.3.0] - 2026-08-25
 
@@ -166,5 +166,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Tested
 - Blender 5.2.0 LTS
 - Models with 672-3125 mesh objects
-- File sizes from 234 MB to 478 MB
+- File sizes from 234 MB to 478 MB, optimized to 158-164 MB
 - MCP Blender plugin integration

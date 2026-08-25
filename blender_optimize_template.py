@@ -25,18 +25,29 @@ import bpy, bmesh, math, gc, time, os, json
 # ============================================================
 
 # --- Output ---
-OUTPUT_PATH = r"/tmp/optimized_output.fbx"
+OUTPUT_PATH = r"./optimized_output.fbx"
+EXPORT_FORMAT = "fbx"                    # Options: fbx / glb
 
 # --- Original model stats (for ratio calculation) ---
 ORIGINAL_FBX_SIZE_MB = 478.86           # Original FBX file size in MB
 ORIGINAL_TRIS = 18721848               # Original total triangle count
 
-# --- Target volume range ---
-TARGET_MIN_PCT = 50                    # Minimum output size (% of original)
-TARGET_MAX_PCT = 65                    # Maximum output size (% of original)
+# --- Target volume (DEFAULT: no limit, user decides) ---
+# Set to None for no limit - pipeline runs fidelity-first, reports actual results.
+# Set a value to target a specific output size.
+TARGET_SIZE_MB = None                  # Target file size in MB (None = no limit)
+TARGET_PCT = None                      # Target percentage of original (None = no limit)
 
-# --- Decimation ---
-DECIMATE_RATIO = 0.7                   # Decimate ratio (>=0.7 recommended)
+# --- Optimization level (user chooses) ---
+# "light"   = conservative (ratio 0.85, ~15% reduction per pass)
+# "balanced" = recommended (ratio 0.6, ~40% reduction per pass)
+# "aggressive" = maximum (ratio 0.4, ~60% reduction per pass, higher deformation risk)
+OPTIMIZATION_LEVEL = "balanced"        # Options: light / balanced / aggressive
+DECIMATE_RATIO = {                     # Auto-set from level, or override manually
+    "light": 0.85,
+    "balanced": 0.6,
+    "aggressive": 0.4
+}[OPTIMIZATION_LEVEL]
 DECIMATE_MIN_TRIS = 10                 # Skip objects with fewer triangles
 
 # --- Data cleaning ---
@@ -45,6 +56,7 @@ TINY_FRAGMENT_SIZE = 0.05              # Remove objects smaller than this (meter
 
 # --- Geometry analysis ---
 FLAT_RATIO = 0.05                      # Objects with min_dim/max_dim < this are "flat"
+PLANAR_ANGLE = 40                      # Planar decimate angle threshold (degrees, 25-60)
 BBOX_DEFORM_THRESHOLD = 0.05           # Bounding box change >5% = warning
 
 # --- High-precision objects (HP) ---
@@ -62,17 +74,17 @@ HP_NAMES = [
 # OUTPUT_PATH = _profile['output_path']
 # ORIGINAL_FBX_SIZE_MB = _profile['original_fbx_size_mb']
 # ORIGINAL_TRIS = _profile['original_tris']
-# TARGET_MIN_PCT = _profile['target_min_pct']
-# TARGET_MAX_PCT = _profile['target_max_pct']
-# DECIMATE_RATIO = _profile['decimate_ratio']
+# TARGET_SIZE_MB = _profile.get('target_size_mb')
+# TARGET_PCT = _profile.get('target_pct')
+# DECIMATE_RATIO = _profile.get('decimate_ratio', 0.6)
 # HP_NAMES = _profile.get('hp_names', [])
 
 # ============================================================
 # END CONFIG - Do not edit below unless modifying the pipeline
 # ============================================================
 
-LOG_FILE = OUTPUT_PATH.replace('.fbx', '_result.json')
-DONE_FLAG = OUTPUT_PATH.replace('.fbx', '_done.txt')
+LOG_FILE = OUTPUT_PATH.rsplit('.', 1)[0] + '_result.json' if '.' in OUTPUT_PATH else OUTPUT_PATH + '_result.json'
+DONE_FLAG = OUTPUT_PATH.rsplit('.', 1)[0] + '_done.txt' if '.' in OUTPUT_PATH else OUTPUT_PATH + '_done.txt'
 
 
 def log(msg):
@@ -121,9 +133,11 @@ def build_hp_set(hp_names):
 
 def stage_memory_safety():
     """Disable undo, viewport rendering, and overlays to minimize memory."""
-    bpy.context.preferences.edit.undo_steps = 0
-    bpy.context.preferences.edit.undo_memory_limit = 0
-    bpy.context.preferences.edit.use_global_undo = False
+    try:
+        bpy.context.preferences.edit.undo_steps = 0
+        bpy.context.preferences.edit.undo_memory_limit = 0
+    except Exception:
+        pass
     try:
         bpy.context.scene.render.engine = 'BLENDER_EEVEE'
     except Exception:
@@ -273,7 +287,7 @@ def stage_decimation(meshes, hp_objs):
             mod = obj.modifiers.new(name='_dt', type='DECIMATE')
             if is_flat:
                 mod.decimate_type = 'DISSOLVE'
-                mod.angle_limit = math.radians(40)
+                mod.angle_limit = math.radians(PLANAR_ANGLE)
                 mod.use_dissolve_boundaries = False
                 try:
                     mod.delimit = {'SHARP'}
@@ -336,35 +350,57 @@ def stage_decimation(meshes, hp_objs):
 
 
 def stage_export():
-    """Export all mesh objects as binary FBX with strict constraints."""
+    """Export all mesh objects as binary FBX or GLB with strict constraints."""
     te = time.time()
     bpy.ops.object.select_all(action='DESELECT')
     for o in bpy.data.objects:
         if o.type == 'MESH':
             o.select_set(True)
 
-    try:
-        bpy.ops.export_scene.fbx(
-            filepath=OUTPUT_PATH,
-            use_selection=True,
-            object_types={'MESH'},
-            use_mesh_modifiers=True,
-            mesh_smooth_type='OFF',
-            use_custom_props=False,
-            use_tspace=False,
-            use_triangles=True,
-            embed_textures=False,
-            use_metadata=False,
-            bake_anim=False,
-            add_leaf_bones=False,
-            use_armature_deform_only=False
-        )
-        fs = os.path.getsize(OUTPUT_PATH) / (1024 * 1024)
-        log(f"Export done: {fs:.2f} MB ({time.time()-te:.0f}s)")
-        return fs, True
-    except Exception as e:
-        log(f"EXPORT ERROR: {e}")
-        return 0, False
+    if EXPORT_FORMAT == "glb":
+        try:
+            bpy.ops.export_scene.gltf(
+                filepath=OUTPUT_PATH,
+                use_selection=True,
+                export_format='GLB',
+                export_apply=True,
+                export_materials='EXPORT',
+                export_normals=True,
+                export_tangents=False,
+                export_attributes=False,
+                export_cameras=False,
+                export_lights=False,
+                export_extras=False
+            )
+            fs = os.path.getsize(OUTPUT_PATH) / (1024 * 1024)
+            log(f"GLB Export done: {fs:.2f} MB ({time.time()-te:.0f}s)")
+            return fs, True
+        except Exception as e:
+            log(f"GLB EXPORT ERROR: {e}")
+            return 0, False
+    else:
+        try:
+            bpy.ops.export_scene.fbx(
+                filepath=OUTPUT_PATH,
+                use_selection=True,
+                object_types={'MESH'},
+                use_mesh_modifiers=True,
+                mesh_smooth_type='OFF',
+                use_custom_props=False,
+                use_tspace=False,
+                use_triangles=True,
+                embed_textures=False,
+                use_metadata=False,
+                bake_anim=False,
+                add_leaf_bones=False,
+                use_armature_deform_only=False
+            )
+            fs = os.path.getsize(OUTPUT_PATH) / (1024 * 1024)
+            log(f"Export done: {fs:.2f} MB ({time.time()-te:.0f}s)")
+            return fs, True
+        except Exception as e:
+            log(f"EXPORT ERROR: {e}")
+            return 0, False
 
 
 def stage_report(hp_objs, hp_tris_0, T0, V0, cleaning_stats, dc, sc, warns, already_decimated, fs, export_ok, t0):
@@ -377,10 +413,20 @@ def stage_report(hp_objs, hp_tris_0, T0, V0, cleaning_stats, dc, sc, warns, alre
     hp_tris_1 = sum(count_tris(o) for o in hp_f)
     nm_tris_1 = sum(count_tris(o) for o in nm_f)
 
-    ratio = fs / ORIGINAL_FBX_SIZE_MB * 100 if fs > 0 else 0
-    target_min_mb = ORIGINAL_FBX_SIZE_MB * TARGET_MIN_PCT / 100
-    target_max_mb = ORIGINAL_FBX_SIZE_MB * TARGET_MAX_PCT / 100
-    in_target = target_min_mb <= fs <= target_max_mb
+    ratio = fs / ORIGINAL_FBX_SIZE_MB * 100 if ORIGINAL_FBX_SIZE_MB > 0 and fs > 0 else 0
+
+    if TARGET_SIZE_MB is not None:
+        target_min_mb = TARGET_SIZE_MB * 0.9
+        target_max_mb = TARGET_SIZE_MB * 1.1
+        in_target = target_min_mb <= fs <= target_max_mb
+    elif TARGET_PCT is not None:
+        target_min_mb = ORIGINAL_FBX_SIZE_MB * TARGET_PCT / 100 * 0.9
+        target_max_mb = ORIGINAL_FBX_SIZE_MB * TARGET_PCT / 100 * 1.1
+        in_target = target_min_mb <= fs <= target_max_mb
+    else:
+        target_min_mb = None
+        target_max_mb = None
+        in_target = None  # No limit set
 
     result = {
         "status": "SUCCESS" if export_ok else "EXPORT_FAILED",
@@ -404,8 +450,8 @@ def stage_report(hp_objs, hp_tris_0, T0, V0, cleaning_stats, dc, sc, warns, alre
         "output_size_mb": round(fs, 2),
         "original_size_mb": ORIGINAL_FBX_SIZE_MB,
         "compression_ratio_pct": round(ratio, 1),
-        "target_range_mb": f"{target_min_mb:.1f} ~ {target_max_mb:.1f}",
-        "in_target_range": in_target,
+        "target_range_mb": f"{target_min_mb:.1f} ~ {target_max_mb:.1f}" if target_min_mb is not None else "no limit",
+        "in_target_range": in_target if in_target is not None else "N/A (no limit set)",
         "warnings": warns[:50],
         "warning_count": len(warns),
         "object_count": len(meshes_f),
@@ -422,10 +468,10 @@ def stage_report(hp_objs, hp_tris_0, T0, V0, cleaning_stats, dc, sc, warns, alre
 
     log(f"===== COMPLETE =====")
     log(f"Output: {fs:.2f} MB ({ratio:.1f}%)")
-    log(f"Tris: {T0} -> {T1} (retention: {T1/ORIGINAL_TRIS*100:.1f}%)")
+    log(f"Tris: {T0} -> {T1} (retention: {T1/ORIGINAL_TRIS*100:.1f}%)" if ORIGINAL_TRIS > 0 else f"Tris: {T0} -> {T1}")
     log(f"HP: {hp_tris_0} -> {hp_tris_1} ({'UNCHANGED' if hp_tris_0 == hp_tris_1 else 'CHANGED!'})")
     log(f"Warnings: {len(warns)}")
-    log(f"In target: {in_target}")
+    log(f"In target: {in_target if in_target is not None else 'N/A (no limit)'}")
     log(f"Time: {time.time()-t0:.0f}s")
     return result
 
@@ -435,40 +481,55 @@ def run():
     t0 = time.time()
     log("===== PIPELINE START =====")
 
-    # Stage 1: Memory safety
-    log("Stage 1: Memory safety...")
-    stage_memory_safety()
+    try:
+        # Stage 1: Memory safety
+        log("Stage 1: Memory safety...")
+        stage_memory_safety()
 
-    # Build HP set
-    hp_objs = build_hp_set(HP_NAMES)
-    log(f"HP objects found: {len(hp_objs)}")
+        # Build HP set
+        hp_objs = build_hp_set(HP_NAMES)
+        log(f"HP objects found: {len(hp_objs)}")
 
-    # Baseline
-    meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.data and len(o.data.vertices) > 0]
-    T0 = sum(count_tris(o) for o in meshes)
-    V0 = sum(len(o.data.vertices) for o in meshes)
-    hp_m = [o for o in meshes if o.name in hp_objs]
-    hp_tris_0 = sum(count_tris(o) for o in hp_m)
-    log(f"Baseline: {len(meshes)} meshes, {V0} verts, {T0} tris")
-    log(f"  HP: {len(hp_m)} objs, {hp_tris_0} tris")
-    log(f"  Normal: {len(meshes)-len(hp_m)} objs, {T0-hp_tris_0} tris")
+        # Baseline
+        meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.data and len(o.data.vertices) > 0]
+        T0 = sum(count_tris(o) for o in meshes)
+        V0 = sum(len(o.data.vertices) for o in meshes)
+        hp_m = [o for o in meshes if o.name in hp_objs]
+        hp_tris_0 = sum(count_tris(o) for o in hp_m)
+        log(f"Baseline: {len(meshes)} meshes, {V0} verts, {T0} tris")
+        log(f"  HP: {len(hp_m)} objs, {hp_tris_0} tris")
+        log(f"  Normal: {len(meshes)-len(hp_m)} objs, {T0-hp_tris_0} tris")
 
-    # Stage 2: Data cleaning
-    log("Stage 2: Data cleaning...")
-    cleaning_stats = stage_data_cleaning(meshes, hp_objs)
+        # Stage 2: Data cleaning
+        log("Stage 2: Data cleaning...")
+        cleaning_stats = stage_data_cleaning(meshes, hp_objs)
 
-    # Stage 3: Decimation
-    log("Stage 3: Decimation...")
-    dc, sc, warns, already_decimated = stage_decimation(meshes, hp_objs)
+        # Stage 3: Decimation
+        log("Stage 3: Decimation...")
+        dc, sc, warns, already_decimated = stage_decimation(meshes, hp_objs)
 
-    # Stage 4: Export
-    log("Stage 4: Export...")
-    fs, export_ok = stage_export()
+        # Stage 4: Export
+        log("Stage 4: Export...")
+        fs, export_ok = stage_export()
 
-    # Stage 5: Report
-    log("Stage 5: Report...")
-    stage_report(hp_objs, hp_tris_0, T0, V0, cleaning_stats, dc, sc, warns,
-                 already_decimated, fs, export_ok, t0)
+        # Stage 5: Report
+        log("Stage 5: Report...")
+        stage_report(hp_objs, hp_tris_0, T0, V0, cleaning_stats, dc, sc, warns,
+                     already_decimated, fs, export_ok, t0)
+
+    except Exception as e:
+        import traceback
+        err_msg = traceback.format_exc()
+        log(f"PIPELINE ERROR: {e}")
+        log(err_msg)
+        try:
+            with open(LOG_FILE, 'w', encoding='utf-8') as f:
+                json.dump({"status": "ERROR", "error": str(e), "traceback": err_msg,
+                           "output_path": OUTPUT_PATH}, f, ensure_ascii=False, indent=2)
+            with open(DONE_FLAG, 'w') as f:
+                f.write("ERROR")
+        except Exception:
+            pass
 
     return None  # Stop timer (run once)
 
@@ -476,6 +537,11 @@ def run():
 # Register as timer - runs once after 0.5s delay
 # This is critical for MCP compatibility: the exec() call returns immediately,
 # and the pipeline runs autonomously in Blender's background.
+# Timer deduplication: unregister any previous pipeline timer to prevent stacking
+_prev_run = bpy.app.driver_namespace.get('_optimize_run', None)
+if _prev_run and bpy.app.timers.is_registered(_prev_run):
+    bpy.app.timers.unregister(_prev_run)
+bpy.app.driver_namespace['_optimize_run'] = run
 bpy.app.timers.register(run, first_interval=0.5)
 print(f"[OPTIMIZE] Timer registered. Pipeline running in background...")
 print(f"[OPTIMIZE] Output: {OUTPUT_PATH}")

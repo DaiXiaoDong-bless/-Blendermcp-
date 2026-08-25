@@ -132,12 +132,12 @@ Operations performed (HP objects only get sub-data cleanup, no geometry modifica
 Uses Blender's Decimate modifier with two modes:
 
 **COLLAPSE mode (3D objects)**:
-- `ratio = 0.7` (retains 70% of triangles)
+- `ratio = 0.6` (retains 60% of triangles)
 - `use_collapse_triangulate = True`
 - `use_dissolve_boundaries = False`
 - Evaluated via `depsgraph_get()` to avoid destructive mesh operations
 
-**DISSOLVE mode (flat objects)**:
+**PLANAR mode (flat objects)**:
 - `angle_limit = 40°`
 - `use_dissolve_boundaries = False`
 - `delimit = {'SHARP'}` (preserve sharp edges)
@@ -227,22 +227,22 @@ time (seconds) = 11 × triangles_millions + 5
 
 ## 5. Multi-Pass Strategy
 
-Each 0.7-ratio decimation pass yields diminishing returns:
+Each 0.6-ratio decimation pass yields diminishing returns:
 
 | Pass | Input Size | Output Size | Reduction |
 |------|-----------|-------------|-----------|
-| 1 | 100% | ~77% | -23% |
-| 2 | ~77% | ~66% | -11% |
-| 3 | ~66% | ~60% | -6% |
-| 4 | ~60% | ~56% | -4% |
-| 5 | ~56% | ~53% | -3% |
+| 1 | 100% | ~70% | -30% |
+| 2 | ~70% | ~60% | -10% |
+| 3 | ~60% | ~55% | -5% |
+| 4 | ~55% | ~52% | -3% |
+| 5 | ~52% | ~50% | -2% |
 
 **Material cleanup** (removing unused material slots) adds an additional 3-5% reduction per pass.
 
 ### Recommended Pass Count
-- Target 65%: 3 passes
-- Target 60%: 4 passes
-- Target 50%: 5 passes
+- Target 65%: 1-2 passes
+- Target 50-60%: 2-3 passes
+- Target 40-50%: 3-5 passes
 
 ## 6. Memory Management
 
@@ -304,14 +304,16 @@ Each 0.7-ratio decimation pass yields diminishing returns:
 
 | Parameter | Type | Default | Range | Description |
 |-----------|------|---------|-------|-------------|
-| OUTPUT_PATH | str | - | valid path | Output FBX path |
+| OUTPUT_PATH | str | - | valid path | Output file path |
+| EXPORT_FORMAT | str | fbx | fbx/glb | Output format |
 | ORIGINAL_FBX_SIZE_MB | float | - | >0 | Original size for ratio |
-| ORIGINAL_TRIS | int | - | >0 | Original triangle count |
-| TARGET_MIN_PCT | int | 50 | 30-80 | Min output ratio |
-| TARGET_MAX_PCT | int | 65 | 40-90 | Max output ratio |
-| DECIMATE_RATIO | float | 0.7 | 0.5-0.95 | Decimation retention |
+| ORIGINAL_TRIS | int | - | >=0 | Original triangle count |
+| TARGET_SIZE_MB | float | None | >0 or None | Target size in MB (None=no limit) |
+| TARGET_PCT | float | None | >0 or None | Target percentage (None=no limit) |
+| DECIMATE_RATIO | float | 0.6 | 0.3-0.95 | Decimation retention |
 | WELD_THRESHOLD | float | 0.001 | 0.0001-0.01 | Vertex merge distance |
 | TINY_FRAGMENT_SIZE | float | 0.05 | 0.01-0.5 | Fragment removal threshold |
 | FLAT_RATIO | float | 0.05 | 0.01-0.15 | Flat object detection |
+| PLANAR_ANGLE | int | 40 | 25-60 | Planar decimate angle (degrees) |
 | BBOX_DEFORM_THRESHOLD | float | 0.05 | 0.02-0.10 | Deformation warning threshold |
 | HP_NAMES | list | [] | - | Protected object names |

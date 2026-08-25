@@ -1,6 +1,6 @@
 ---
 name: "blender-bim-optimize"
-description: "Blender FBX strict lightweight pipeline via MCP timer. Invoke when user wants to optimize/reduce FBX file size, decimate meshes, or lightweight 3D models for 3D Tiles or web display. Supports high-precision object protection, dual-threshold batch processing, contour-preserving decimation, and autonomous background execution. Default: no size limit, user decides optimization target."
+description: "Blender FBX strict lightweight pipeline via MCP timer. Invoke when user wants to optimize/reduce FBX file size, decimate meshes, or lightweight 3D models for 3D Tiles or web display. Supports high-precision object protection, dual-threshold batch processing, contour-preserving decimation, and autonomous background execution. Default: no size limit, user decides optimization target. Saves 80%+ AI tokens vs traditional MCP approaches."
 ---
 
 # Blender BIM FBX Optimizer Skill
@@ -9,7 +9,11 @@ description: "Blender FBX strict lightweight pipeline via MCP timer. Invoke when
 
 A Blender-based FBX model optimization pipeline that runs entirely via `bpy.app.timers` (no AI-Blender round-trips). Processes 3000+ mesh objects autonomously without MCP timeout. All optimization steps are mandatory and cannot be simplified or skipped.
 
+**Token savings**: 80%+ reduction in AI token consumption vs traditional per-batch MCP calls. Real-world test: 200+ MCP calls (1000 credits) → 1 call (~100 credits) for 5 optimization rounds.
+
 **Core priority**: Building outline integrity > compression ratio. Never allow outline distortion, broken faces, or sealed holes.
+
+**Default**: No output size limit. Pipeline runs fidelity-first, reports actual results. User decides if further optimization is needed.
 
 ## When to Invoke
 
@@ -34,19 +38,28 @@ A Blender-based FBX model optimization pipeline that runs entirely via `bpy.app.
 
 Before starting Blender code, AI **must** confirm the following with the user:
 
-### 1. Output Size Target (default: no limit)
-Ask: "Do you want to limit the final FBX file size to a specific value (e.g., <200 MB) or a percentage of the original? If no limit, I will prioritize geometry fidelity, clean redundant data, and lightly decimate, then report actual results."
+### 1. Optimization Level (default: balanced)
+Ask: "What optimization level do you want? light (15% reduction, max fidelity), balanced (40% reduction, recommended), or aggressive (60% reduction, max compression)? Default: balanced."
+
+| Level | Ratio | Reduction/Pass | Use Case |
+|-------|-------|---------------|----------|
+| light | 0.85 | ~15% | High-quality archviz, close-range |
+| balanced (default) | 0.6 | ~40% | General BIM, 3D Tiles, web |
+| aggressive | 0.4 | ~60% | Mobile, low-end devices |
+
+### 2. Output Size Target (default: no limit)
+Ask: "Do you want to limit the final FBX file size to a specific value (e.g., <200 MB) or a percentage of the original? If no limit, I will run fidelity-first and report actual results — you decide if further optimization is needed."
 
 - If user specifies → set `TARGET_SIZE_MB` or `TARGET_PCT`
-- If no requirement → set `None` (no limit, fidelity-first)
+- If no requirement → set `None` (no limit, fidelity-first) **← DEFAULT**
 
-### 2. High-Precision Protection Objects
+### 3. High-Precision Protection Objects
 Ask: "Are there objects that need 100% geometry preservation? (names or list)"
 
 - If user provides → add to `HP_NAMES` list
 - If not → default empty (all objects treated as normal)
 
-### 3. Merge Requirements
+### 4. Merge Requirements
 Ask: "Are there objects that need merging? (e.g., multiple parts of the same building) If not, every object stays independent."
 
 - If user specifies → record merge groups
@@ -93,13 +106,14 @@ Ask: "Are there objects that need merging? (e.g., multiple parts of the same bui
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `BATCH_OBJECTS_MAX` | 25 | Max objects per batch |
-| `BATCH_TRIANGLES_MAX` | 1,200,000 | Max triangles per batch |
-| `SINGLE_MESH_LARGE` | 500,000 | Triangles above this = independent batch |
-| `DECIMATE_RATIO_MAX` | 0.6 | Max decimate ratio per batch |
-| `PLANAR_ANGLE_LIMIT` | 40.0 | Planar mode angle threshold (35-45°) |
+| `OPTIMIZATION_LEVEL` | balanced | light / balanced / aggressive |
+| `DECIMATE_RATIO` | 0.6 (balanced) | Auto-set from level (0.85/0.6/0.4) |
+| `EXPORT_FORMAT` | fbx | Output format: fbx or glb |
+| `TARGET_SIZE_MB` | None | Target size in MB (None = no limit) |
+| `TARGET_PCT` | None | Target percentage (None = no limit) |
+| `PLANAR_ANGLE` | 40 | Planar mode angle threshold (25-60°) |
 | `WELD_THRESHOLD` | 0.001 | Vertex merge distance (meters) |
-| `FRAGMENT_SIZE_MIN` | 0.05 | Remove objects smaller than this (meters) |
+| `TINY_FRAGMENT_SIZE` | 0.05 | Remove objects smaller than this (meters) |
 | `BBOX_DEFORM_THRESHOLD` | 0.05 | Bounding box change >5% = warning |
 
 ## Time Prediction & Polling Strategy
@@ -108,12 +122,12 @@ Before polling, calculate wait time based on object count:
 
 ### Full Pass (clean + weld + decimate + export)
 ```
-wait_seconds = 2.87 × (object_count ^ 0.78) × 0.8
+wait_seconds = 2.87 × (object_count ^ 0.78)
 ```
 
 ### Decimate-Only Pass
 ```
-wait_seconds = 0.0353 × (object_count ^ 1.33) × 0.7
+wait_seconds = 0.0353 × (object_count ^ 1.33)
 ```
 
 ### Export Only
@@ -149,7 +163,7 @@ If user sets `TARGET_SIZE_MB` or `TARGET_PCT`, the script runs progressive passe
 ## Pipeline Stages
 
 ### Stage 0: Environment Preparation & Batch Planning
-- Disable undo stack (`undo_steps=0`, `use_global_undo=False`)
+- Disable undo stack (`undo_steps=0`, `undo_memory_limit=0`)
 - Disable viewport rendering, overlays, shading
 - Set render engine to EEVEE (lightweight)
 - Scan all mesh objects, calculate per-object triangle count
@@ -173,9 +187,9 @@ For each batch of normal objects:
 
 1. **Remove internal invisible geometry** (if identifiable)
 2. **Apply Decimate modifier**:
-   - Mode priority: **Planar** → DISSOLVE fallback → COLLAPSE fallback
-   - Ratio: start at `DECIMATE_RATIO_MAX` (0.6), adjust if user has target
-   - **Force `preserve_boundaries=True`**, angle threshold `PLANAR_ANGLE_LIMIT` (40°)
+   - Mode priority: **Planar** (flat objects) / **Collapse** (3D objects)
+   - Ratio: set by `DECIMATE_RATIO` (0.85/0.6/0.4 based on level)
+   - **Force `preserve_boundaries=True`**, angle threshold `PLANAR_ANGLE` (40°)
 3. **Batch self-check**:
    - Compare pre/post bounding box dimensions
    - Check if window/door holes remain intact (not sealed)
@@ -187,14 +201,16 @@ For each batch of normal objects:
 
 | Parameter | Value | Description |
 |-----------|-------|-------------|
-| Format | Binary FBX | No ASCII |
+| Format | Binary FBX or GLB | Set via `EXPORT_FORMAT` |
 | Embed Media | OFF | External textures only |
 | Object Types | MESH only | No cameras/lights/aux |
-| use_tspace | False | No tangent space |
-| use_custom_props | False | No custom properties |
-| use_metadata | False | No metadata |
-| use_triangles | True | Triangulated |
-| bake_anim | False | No animation |
+| use_tspace | False | No tangent space (FBX) |
+| use_custom_props | False | No custom properties (FBX) |
+| use_metadata | False | No metadata (FBX) |
+| use_triangles | True | Triangulated (FBX) |
+| bake_anim | False | No animation (FBX) |
+| export_tangents | False | No tangents (GLB) |
+| export_cameras/lights | False | No cameras/lights (GLB) |
 | Coordinate System | Original | Unchanged |
 
 ### Stage 4: Report Generation

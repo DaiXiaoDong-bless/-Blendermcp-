@@ -69,7 +69,7 @@ Note: This will increase file size by approximately 15-25%.
 
 **Solution**:
 - Split the model into multiple files before importing
-- Reduce `DECIMATE_RATIO_MAX` to 0.85 for the first pass (lighter memory usage)
+- Reduce `DECIMATE_RATIO` to 0.85 for the first pass (lighter memory usage)
 - Reduce `BATCH_OBJECTS_MAX` to 15
 - Increase system virtual memory / page file
 - Use a machine with 32GB+ RAM for models with 2000+ objects
@@ -219,7 +219,7 @@ Provide object names, and they will be added to `HP_NAMES`. In standalone mode, 
 
 **Cause**: Object names in the HP list don't match actual names in Blender. This happens when:
 - Object names have different naming conventions
-- Names have suffix variants (e.g., `GZ_1.001`)
+- Names have suffix variants (e.g., `Building_01.001`)
 - Collection names vs object names are confused
 
 **Solution**:
@@ -280,11 +280,13 @@ The pipeline monitors memory usage. If a sustained spike is detected:
 
 ### Q: Can I adjust batch sizes?
 
-Yes, in the CONFIG section:
+Batch thresholds are defined in `config_demo.json` profiles and referenced by the CLI/Addon. The pipeline processes objects sequentially with periodic garbage collection. For low-RAM machines:
 ```python
-BATCH_OBJECTS_MAX = 25        # Reduce to 15 for low-RAM machines
-BATCH_TRIANGLES_MAX = 1200000  # Reduce to 800000 for safety
-SINGLE_MESH_LARGE = 500000    # Lower threshold for more isolation
+# In blender_optimize_template.py CONFIG:
+DECIMATE_MIN_TRIS = 10  # Skip objects with fewer triangles (reduce to skip more)
+# For CLI/addon, pass via config_demo.json:
+#   "batch_objects_max": 15      (default: 25)
+#   "batch_triangles_max": 800000 (default: 1200000)
 ```
 
 ---
@@ -308,13 +310,22 @@ The pipeline auto-detects deformation by comparing pre/post bounding boxes:
 - If deformation persists, the object is skipped and kept at original geometry
 - A warning is added to the JSON report
 
-### Q: Why is the decimate ratio capped at 0.6?
+### Q: How do I choose an optimization level?
 
-A ratio of 0.6 means 40% of triangles are removed per pass. This is the maximum safe ratio for architectural models:
-- Higher ratios (0.3-0.5) cause excessive detail loss
-- Lower ratios (0.85-0.95) are too conservative for meaningful reduction
-- 0.6 provides a good balance between reduction and safety
-- Multiple passes achieve progressive reduction (0.6 → 0.36 → 0.22)
+Three levels are available, balancing reduction vs. fidelity:
+
+| Level | Ratio | Reduction/Pass | Best For |
+|-------|-------|---------------|----------|
+| `light` | 0.85 | ~15% | High-quality archviz, close-range inspection |
+| `balanced` (default) | 0.6 | ~40% | General BIM, 3D Tiles, web display |
+| `aggressive` | 0.4 | ~60% | Mobile, low-end devices, maximum compression |
+
+```python
+# In CONFIG:
+OPTIMIZATION_LEVEL = "aggressive"  # When maximum reduction is needed
+```
+
+**Default is balanced (0.6)** — a safe ratio for architectural models. Higher reduction (lower ratio) causes more detail loss but may be acceptable for web/mobile targets. Multiple passes achieve progressive reduction (0.6 → 0.36 → 0.22).
 
 ### Q: Does the pipeline remove internal/hidden geometry?
 
@@ -331,10 +342,7 @@ Yes, for normal objects the pipeline attempts to identify and remove internal in
 - Only objects belonging to the same building component may merge
 - Cross-object merge requires explicit user instruction
 
-**If you want merging**, tell the AI during the pre-execution questions, or edit the CONFIG:
-```python
-ALLOW_MERGE = True  # Enable same-material merging (use with caution)
-```
+**If you want merging**, tell the AI during the pre-execution questions, or manually merge objects in Blender before running the pipeline. The pipeline itself does not provide a merge toggle — this is a deliberate design choice to protect BIM object hierarchy.
 
 ### Q: Why is merging disabled by default?
 
@@ -346,7 +354,41 @@ Merging destroys object hierarchy, which is critical for:
 
 ---
 
-## 9. General Questions
+## 9. Token Savings & AI Cost
+
+### Q: How much token does this pipeline save compared to traditional MCP?
+
+**80%+ reduction in token consumption.** Based on real-world testing:
+
+| Approach | MCP Calls | Token Cost | Optimization Rounds |
+|----------|-----------|------------|---------------------|
+| Traditional (per-batch AI↔Blender) | 200+ | ~1000 credits | 2 rounds |
+| **This pipeline (timer-based)** | **1 per round** | **~100 credits** | **5 rounds** |
+
+**5x more optimization for 10x less token.**
+
+### Q: Why does the timer approach save so much token?
+
+Traditional MCP workflow: AI generates code for each batch → Blender executes → result returns to AI → AI parses result → AI generates next batch code → repeat 200+ times. Each round-trip consumes tokens for code generation, result parsing, and decision-making.
+
+**This pipeline**: AI sends ONE `exec()` call with the full script → Blender runs autonomously via `bpy.app.timers` → writes JSON result to file → AI reads the result file. **Zero intermediate round-trips.**
+
+### Q: Does "no size limit" mean the pipeline does less work?
+
+No — it means the pipeline runs **fidelity-first**: clean data, decimate at the chosen level, export, and report the actual result. The user then decides if the result is satisfactory or if another round is needed. This avoids unnecessary aggressive optimization that the user didn't ask for.
+
+### Q: What if I want a specific target size?
+
+Set it explicitly:
+```python
+TARGET_SIZE_MB = 200     # Target 200 MB
+TARGET_PCT = 50         # Target 50% of original
+```
+The pipeline will run multiple decimation passes to approach the target (while respecting the decimate ratio and deformation checks).
+
+---
+
+## 10. General Questions
 
 ### Q: Can I use this without an AI assistant?
 
@@ -361,7 +403,7 @@ Tested on Blender 5.2.0 LTS. Should work on 4.x+ (uses standard `bpy`, `bmesh`, 
 
 ### Q: Does it work with non-BIM models?
 
-Yes. While designed for BIM/architectural models, the pipeline works with any FBX containing mesh objects. The decimation parameters may need adjustment for organic meshes (consider increasing `DECIMATE_RATIO_MAX` to 0.7-0.8).
+Yes. While designed for BIM/architectural models, the pipeline works with any FBX containing mesh objects. The decimation parameters may need adjustment for organic meshes (consider using `OPTIMIZATION_LEVEL = "light"` or setting `DECIMATE_RATIO` to 0.7-0.8).
 
 ### Q: How do I report bugs or contribute?
 

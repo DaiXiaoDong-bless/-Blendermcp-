@@ -26,5 +26,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Tested
 - Blender 5.2.0 LTS
 - Models with 672-3125 mesh objects
-- File sizes from 234 MB to 478 MB
+- File sizes from 478 MB to 136 MB
 - MCP Blender plugin integration

@@ -24,13 +24,19 @@
 
 ### Q: Normal maps not working after optimization
 
-**Cause**: Tangent space data is disabled in export (`use_tspace = False`) to reduce file size.
+**Cause**: Tangent space data is disabled in export (`use_tspace = False`) to reduce file size. Tangent space data can inflate FBX size by 15-25%.
 
 **Solution**: If normal mapping is critical, enable tangent space in the export:
 ```python
 use_tspace=True,  # Change from False to True
 ```
 Note: This will increase file size by approximately 15-25%.
+
+### Q: File size actually increased after optimization
+
+**Cause**: The most common cause is tangent space data being exported. Even if `use_tspace=False` in the script, verify in Blender's FBX export panel that the "Tangent Space" checkbox is unchecked. Other causes include: too many HP objects (little can be decimated), or the scene was already optimized (adaptive detection kicks in).
+
+**Solution**: Check the JSON report's `already_decimated` field and `compression_ratio_pct`. If ratio >90%, verify tangent space is off and run a deep material cleanup pass.
 
 ---
 
@@ -46,9 +52,10 @@ Note: This will increase file size by approximately 15-25%.
    bpy.context.preferences.edit.undo_steps = 0
    bpy.context.preferences.edit.use_global_undo = False
    ```
-2. **Close other applications** - Blender needs significant RAM for large meshes
-3. **Process in smaller batches** - Split the model into multiple FBX files and process individually
-4. **Skip welding** - If crashes occur during welding, comment out the welding section in the pipeline
+2. **Reduce batch size** - Lower `BATCH_OBJECTS_MAX` from 25 to 15
+3. **Close other applications** - Blender needs significant RAM for large meshes
+4. **Process in smaller batches** - Split the model into multiple FBX files and process individually
+5. **Skip welding** - If crashes occur during welding, comment out the welding section in the pipeline
 
 ### Q: Blender becomes unresponsive (not responding)
 
@@ -62,13 +69,60 @@ Note: This will increase file size by approximately 15-25%.
 
 **Solution**:
 - Split the model into multiple files before importing
-- Reduce `DECIMATE_RATIO` to 0.85 for the first pass (lighter memory usage)
+- Reduce `DECIMATE_RATIO_MAX` to 0.85 for the first pass (lighter memory usage)
+- Reduce `BATCH_OBJECTS_MAX` to 15
 - Increase system virtual memory / page file
 - Use a machine with 32GB+ RAM for models with 2000+ objects
+- Enable the large mesh isolation (>500K triangles gets independent batch) - this is on by default
+
+### Q: Processing stalls on a specific object
+
+**Cause**: The object may have broken geometry, non-manifold edges, or extremely dense meshes.
+
+**Solution**: The pipeline auto-detects broken/non-manifold meshes and skips them with a warning. Check the JSON report's `warnings` list for the object name. If a specific object consistently causes issues, add it to `HP_NAMES` to skip all processing, or manually inspect/fix it in Blender before running the pipeline.
 
 ---
 
-## 3. MCP Communication Errors
+## 3. Blender MCP Installation & Errors
+
+### Q: What is the Blender MCP addon and where do I get it?
+
+The Blender MCP addon is a **third-party open-source plugin** by [ahujasid/blender-mcp](https://github.com/ahujasid/blender-mcp) (MIT licensed). It allows AI assistants to communicate with Blender via the Model Context Protocol (MCP).
+
+**This project does NOT include or redistribute the addon.** You must install it separately.
+
+**Installation steps**:
+1. Download `addon.py` from the [blender-mcp repository](https://github.com/ahujasid/blender-mcp)
+2. Open Blender → Edit → Preferences → Add-ons
+3. Click "Install..." and select the downloaded `addon.py`
+4. Enable the addon (checkbox)
+5. In the addon settings, click "Start Server" or "Connect"
+6. In your AI assistant (TRAE, Cursor, Claude Desktop, etc.), connect to the MCP server
+
+### Q: Do I need the MCP addon to use this pipeline?
+
+**No.** The pipeline works in two modes:
+
+| Mode | MCP Addon Required | How to Run |
+|------|-------------------|------------|
+| **Standalone** | No | Run `blender_optimize_template.py` in Blender's Text Editor |
+| **AI-driven** | Yes | AI generates config, executes via MCP `execute_blender_code` |
+
+Standalone mode gives you the same optimization results. MCP is only needed if you want the AI to interactively configure and monitor the pipeline.
+
+### Q: MCP server won't start / "No data received" error
+
+**Possible causes**:
+1. Addon not enabled in Blender Preferences
+2. Port conflict (another process using the same port)
+3. Firewall blocking local connection
+4. Blender version incompatibility (requires 4.x+)
+
+**Solutions**:
+1. Verify addon is enabled: Edit > Preferences > Add-ons → search "MCP"
+2. Restart Blender after enabling the addon
+3. Check if the MCP server port is available
+4. Ensure Blender version is 4.0 or higher
 
 ### Q: MCP returns "REQUEST_TIMEOUT" or empty response
 
@@ -86,7 +140,7 @@ Note: This will increase file size by approximately 15-25%.
 
 **Solution**:
 1. The timer script continues running even if MCP disconnects
-2. Reconnect MCP plugin in Blender (Edit > Preferences > Add-ons)
+2. Reconnect MCP plugin in Blender (Edit > Preferences > Add-ons → MCP → Start Server)
 3. Check for the `_done.txt` flag file to see if processing completed
 4. Read the `_result.json` file for the full report
 
@@ -113,7 +167,7 @@ Quick reference:
 **Possible causes**:
 1. **Tangent space data** - Even with `use_tspace=False`, some tangent data may remain. Verify in export settings.
 2. **Too many HP objects** - If most objects are in the HP list, little can be decimated
-3. **Already optimized** - The pipeline detects if the scene was already decimated and skips. Check the JSON report's `already_decimated` field.
+3. **Already optimized** - The pipeline detects if the scene was already decimated (current tris < 75% of original) and skips. Check the JSON report's `already_decimated` field.
 4. **Material overhead** - Many materials with embedded data increase size. Run the deep material cleanup pass.
 
 **Solutions**:
@@ -121,6 +175,7 @@ Quick reference:
 - Reduce HP list to only truly critical objects
 - Run additional decimation passes (the pipeline supports multi-pass)
 - Use the deep material cleanup: remove unused material slots from each object
+- Verify `use_tspace=False`, `use_custom_props=False`, `use_metadata=False`
 
 ### Q: Output file is larger than expected despite triangle reduction
 
@@ -129,32 +184,43 @@ Quick reference:
 - Material references and slot data
 - Custom properties and metadata
 - Object hierarchy and naming data
+- Tangent space data (major factor: 15-25% size increase)
 
 **Solution**: The pipeline already strips most non-geometric data. For further reduction:
-- Merge objects with identical materials (if hierarchy preservation is not required)
+- Merge objects with identical materials (only if hierarchy preservation is not required and user explicitly approves)
 - Reduce material count through the deep cleanup pass
 - Ensure `use_tspace=False`, `use_custom_props=False`, `use_metadata=False`
 
 ### Q: File size decreased but not enough (still above target)
 
-**Solution**: Run additional decimation passes. Each pass applies 0.7 ratio:
-- Pass 1: 100% → ~77% (-23%)
-- Pass 2: ~77% → ~66% (-11%)
-- Pass 3: ~66% → ~60% (-6%)
-- Pass 4+: ~60% → ~56% (-4%, diminishing returns)
+**Solution**: Run additional decimation passes. With 0.6 ratio per pass:
+- Pass 1: 100% → ~60% (-40%)
+- Pass 2: ~60% → ~36% (-24%)
+- Pass 3: ~36% → ~22% (-14%, diminishing returns)
 
-Typically 3-5 passes are needed to reach the 50-65% target range.
+Typically 2-4 passes are needed to reach common targets. If the target is very aggressive (e.g., <30% of original), the pipeline may report it as unachievable without unacceptable deformation.
+
+### Q: What if I don't set a target size?
+
+By default (`TARGET_SIZE_MB = None`, `TARGET_PCT = None`), the pipeline runs in fidelity-first mode: it cleans redundant data, performs one decimation pass at 0.6 ratio, and reports the actual result. This is recommended when you want to see how much reduction is safely achievable without risking deformation.
 
 ---
 
-## 5. High-Precision Object Protection
+## 5. High-Precision Object Protection (HP)
+
+### Q: How does the AI know which objects to protect?
+
+When using AI-driven mode, the AI will ask before starting:
+> "Are there objects that need 100% geometry preservation? (names or list)"
+
+Provide object names, and they will be added to `HP_NAMES`. In standalone mode, edit `HP_NAMES` in the CONFIG section.
 
 ### Q: HP objects not found / 0 HP objects detected
 
 **Cause**: Object names in the HP list don't match actual names in Blender. This happens when:
 - Object names have different naming conventions
 - Names have suffix variants (e.g., `GZ_1.001`)
-- Chinese characters don't match encoding
+- Collection names vs object names are confused
 
 **Solution**:
 1. Check actual object names in Blender's Outliner panel
@@ -177,11 +243,110 @@ Check the JSON result file:
   "hp_unchanged": true
 }
 ```
-If `hp_unchanged` is `true`, all HP objects retain their original geometry.
+If `hp_unchanged` is `true`, all HP objects retain their original geometry. If `false`, stop and inspect - do not use the output file.
+
+### Q: What exactly is skipped for HP objects?
+
+HP objects are protected from ALL geometry modifications:
+- No vertex welding (`bmesh.ops.remove_doubles` skipped)
+- No decimation (no Decimate modifier added)
+- No tiny fragment removal
+- No internal geometry removal
+- No shape key clearing (only animation data is cleared, which doesn't affect geometry)
+
+Only sub-data cleanup is performed: removing unused materials, extra UV channels (keeping primary), and vertex colors from the mesh data - none of which changes vertex positions or face topology.
 
 ---
 
-## 6. General Questions
+## 6. Batch Processing & Memory
+
+### Q: How does the dual-threshold batch system work?
+
+The pipeline splits objects into batches using two limits:
+- Max 25 objects per batch
+- Max 1,200,000 triangles per batch
+- Whichever limit is hit first triggers a new batch
+- Single meshes with >500,000 triangles get their own batch (never shared)
+
+This prevents memory spikes when processing large scenes.
+
+### Q: What happens if memory spikes during a batch?
+
+The pipeline monitors memory usage. If a sustained spike is detected:
+1. Current batch processing is paused
+2. Already-processed results are cached
+3. The pipeline moves to the next batch
+4. No data is lost
+
+### Q: Can I adjust batch sizes?
+
+Yes, in the CONFIG section:
+```python
+BATCH_OBJECTS_MAX = 25        # Reduce to 15 for low-RAM machines
+BATCH_TRIANGLES_MAX = 1200000  # Reduce to 800000 for safety
+SINGLE_MESH_LARGE = 500000    # Lower threshold for more isolation
+```
+
+---
+
+## 7. Decimation & Contour Protection
+
+### Q: Why does the pipeline prefer Planar mode?
+
+Planar mode (angle threshold 35-45°) is ideal for architectural models because:
+- It merges coplanar faces (walls, floors) without affecting edges
+- It preserves sharp features (corners, window frames) via boundary protection
+- It produces cleaner topology than Collapse mode for flat surfaces
+
+For 3D/organic objects where Planar is ineffective, the pipeline falls back to DISSOLVE mode, then COLLAPSE mode.
+
+### Q: What if decimation causes visible deformation?
+
+The pipeline auto-detects deformation by comparing pre/post bounding boxes:
+- If any dimension changes >5%, it's flagged as a warning
+- The pipeline retries with a reduced ratio (minus 0.05), up to 2 retries
+- If deformation persists, the object is skipped and kept at original geometry
+- A warning is added to the JSON report
+
+### Q: Why is the decimate ratio capped at 0.6?
+
+A ratio of 0.6 means 40% of triangles are removed per pass. This is the maximum safe ratio for architectural models:
+- Higher ratios (0.3-0.5) cause excessive detail loss
+- Lower ratios (0.85-0.95) are too conservative for meaningful reduction
+- 0.6 provides a good balance between reduction and safety
+- Multiple passes achieve progressive reduction (0.6 → 0.36 → 0.22)
+
+### Q: Does the pipeline remove internal/hidden geometry?
+
+Yes, for normal objects the pipeline attempts to identify and remove internal invisible geometry before surface simplification. HP objects are not affected - their internal geometry is preserved.
+
+---
+
+## 8. Merging Behavior
+
+### Q: Can I merge same-material objects?
+
+**No, not by default.** The pipeline strictly prohibits cross-object merging:
+- Different buildings, different independent components: NEVER merge, even if materials are identical
+- Only objects belonging to the same building component may merge
+- Cross-object merge requires explicit user instruction
+
+**If you want merging**, tell the AI during the pre-execution questions, or edit the CONFIG:
+```python
+ALLOW_MERGE = True  # Enable same-material merging (use with caution)
+```
+
+### Q: Why is merging disabled by default?
+
+Merging destroys object hierarchy, which is critical for:
+- BIM workflows where each object represents a building component
+- 3D Tiles where objects may be individually culled
+- Later editing where individual components need to be selected
+- Asset management where object naming/metadata is important
+
+---
+
+## 9. General Questions
 
 ### Q: Can I use this without an AI assistant?
 
@@ -196,14 +361,7 @@ Tested on Blender 5.2.0 LTS. Should work on 4.x+ (uses standard `bpy`, `bmesh`, 
 
 ### Q: Does it work with non-BIM models?
 
-Yes. While designed for BIM/architectural models, the pipeline works with any FBX containing mesh objects. The decimation parameters may need adjustment for organic meshes (consider increasing `DECIMATE_RATIO`).
-
-### Q: Can I merge same-material objects?
-
-The pipeline does NOT merge objects by default to preserve building component hierarchy. If you want merging:
-1. Uncomment the merge section in the script
-2. Or add a separate merge pass after decimation
-3. Warning: merging large meshes may cause memory issues
+Yes. While designed for BIM/architectural models, the pipeline works with any FBX containing mesh objects. The decimation parameters may need adjustment for organic meshes (consider increasing `DECIMATE_RATIO_MAX` to 0.7-0.8).
 
 ### Q: How do I report bugs or contribute?
 

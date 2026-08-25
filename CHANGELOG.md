@@ -21,7 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AI Skill definition (SKILL.md) with YAML frontmatter
 - Full technical documentation
 - FAQ covering texture errors, crashes, MCP timeouts, file size inflation
-- Time estimation model based on empirical testing
 - Sample test FBX file
 
 ### Tested
